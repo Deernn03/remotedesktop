@@ -10,23 +10,46 @@ let frameUrl;
 let ready = false;
 let frameNumber = 0;
 
-const link = new URLSearchParams(window.location.hash.slice(1));
-const host = link.get('host');
-const key = link.get('key');
-const validLink = host && /^(?:[a-z0-9-]+\.)+ts\.net$/.test(host) &&
-                  key && /^[A-Za-z0-9_-]{43}$/.test(key);
+const hostInput = document.querySelector('#host');
+const registrationInput = document.querySelector('#registration');
+const hostField = document.querySelector('#host-field');
+const registrationField = document.querySelector('#registration-field');
+const hostPattern = /^(?:[a-z0-9-]+\.){2,}ts\.net$/;
+const storageKey = 'desklink.remotedesktop.browser';
 
-if (window.location.hash) {
-  history.replaceState(null, '', window.location.pathname + window.location.search);
+let saved;
+try {
+  saved = JSON.parse(localStorage.getItem(storageKey));
+} catch {
+  // The browser can block persistent storage.
 }
-if (!validLink) {
-  form.hidden = true;
-  status.textContent = 'Windows 側に表示された専用リンクを、ブラウザーで開いてください。';
+
+const configuredHost = form.dataset.host;
+const rememberedHost = hostPattern.test(saved?.host) ? saved.host : '';
+hostInput.value = configuredHost || rememberedHost;
+hostField.hidden = Boolean(configuredHost || rememberedHost);
+
+function browserKeyFor(host) {
+  return saved?.host === host && /^[A-Za-z0-9_-]{43}$/.test(saved.key) ? saved.key : '';
 }
+
+function updateRegistration() {
+  const registering = !browserKeyFor(hostInput.value.trim().toLowerCase());
+  registrationField.hidden = !registering;
+  registrationInput.required = registering;
+}
+hostInput.addEventListener('input', updateRegistration);
+updateRegistration();
 
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  if (!validLink) return;
+  const host = hostInput.value.trim().toLowerCase();
+  if (!hostPattern.test(host)) {
+    status.textContent = 'Windows に表示された「PC の接続先」を入力してください。';
+    return;
+  }
+  const browserKey = browserKeyFor(host);
+  const registrationCode = browserKey ? '' : registrationInput.value.trim();
   const secret = pin.value;
   pin.value = '';
   const connection = new WebSocket('wss://' + host + ':8443/desktop');
@@ -35,13 +58,18 @@ form.addEventListener('submit', (event) => {
   connect.disabled = true;
   status.textContent = '接続中…';
   const timer = setTimeout(() => connection.close(), 12000);
-  connection.addEventListener('open', () => connection.send(JSON.stringify({ pin: secret, key })), { once: true });
+  connection.addEventListener('open', () => connection.send(JSON.stringify({ pin: secret, browserKey, registrationCode })), { once: true });
   connection.addEventListener('message', ({ data }) => {
     if (typeof data === 'string') {
       const result = JSON.parse(data);
+      if (result.status === 'registration_required' && browserKey) {
+        saved = undefined;
+        hostField.hidden = Boolean(configuredHost);
+        updateRegistration();
+      }
       if (result.status !== 'ok') {
         message = {
-          invalid_link: '専用リンクが無効です。Windows 側に表示された最新のリンクを開いてください。',
+          registration_required: 'Windows で Start.ps1 -PairBrowser を実行し、新しい登録コードを入力してください。',
           denied: 'PIN が一致しません。',
           locked: '試行回数の上限に達しました。1分後に再試行してください。',
           busy: '別の端末が接続中です。',
@@ -56,6 +84,17 @@ form.addEventListener('submit', (event) => {
       session.hidden = false;
       screen.focus();
       status.textContent = '接続済み';
+      if (result.browserKey) {
+        saved = { host, key: result.browserKey };
+        hostField.hidden = true;
+        registrationInput.value = '';
+        updateRegistration();
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(saved));
+        } catch {
+          status.textContent = '接続済み。ブラウザーの設定により、登録は次回まで保存されません。';
+        }
+      }
       return;
     }
     if (!ready) return;

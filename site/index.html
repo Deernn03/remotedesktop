@@ -15,7 +15,9 @@
   <section id="login">
     <h1>リモートデスクトップ</h1>
     <p>Windows PC の画面を開きます。</p>
-    <form id="connect">
+    <form id="connect" data-host="">
+      <label id="host-field">PC の接続先<input id="host" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="pc.example.ts.net"></label>
+      <label id="registration-field">初回の登録コード<input id="registration" type="password" autocomplete="off" autocapitalize="off" minlength="24" maxlength="24" pattern="[A-Za-z0-9_\-]{24}"></label>
       <label>6桁の PIN<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
       <button>接続する</button>
     </form>
