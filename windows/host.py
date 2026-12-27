@@ -1,16 +1,19 @@
 """Interactive Windows desktop host behind Tailscale Funnel."""
 
+import argparse
 import asyncio
 from collections import deque
 import getpass
 import hmac
 import io
 import json
+import os
+from pathlib import Path
 import re
 import secrets
 import sys
 import time
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
@@ -120,13 +123,14 @@ def parse_object(message):
     return value if isinstance(value, dict) else {}
 
 
-def create_app(origin, pin, access_key, desktop_factory=Desktop):
+def create_app(origin, pin, browser_key, registration_code=None, desktop_factory=Desktop):
     failures = deque()
     active = False
     handshake_count = 0
+    registration_deadline = time.monotonic() + 300
 
     async def desktop(request):
-        nonlocal active, handshake_count
+        nonlocal active, handshake_count, registration_code
         if request.headers.get("Origin") != origin:
             raise web.HTTPForbidden()
         if handshake_count >= 8:
@@ -142,14 +146,20 @@ def create_app(origin, pin, access_key, desktop_factory=Desktop):
         finally:
             handshake_count -= 1
 
-        key = message.get("key")
-        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", key)
-                or not hmac.compare_digest(key, access_key)):
-            await ws.send_json({"status": "invalid_link"})
+        now = time.monotonic()
+        key = message.get("browserKey")
+        code = message.get("registrationCode")
+        remembered = (isinstance(key, str) and re.fullmatch(r"[A-Za-z0-9_-]{43}", key)
+                      and hmac.compare_digest(key, browser_key))
+        registering = (not remembered and registration_code is not None
+                       and now < registration_deadline and isinstance(code, str)
+                       and re.fullmatch(r"[A-Za-z0-9_-]{24}", code)
+                       and hmac.compare_digest(code, registration_code))
+        if not remembered and not registering:
+            await ws.send_json({"status": "registration_required"})
             await ws.close()
             return ws
 
-        now = time.monotonic()
         while failures and now - failures[0] >= 60:
             failures.popleft()
         supplied = message.get("pin")
@@ -178,7 +188,11 @@ def create_app(origin, pin, access_key, desktop_factory=Desktop):
                 await ws.send_json({"status": "screen"})
                 return ws
             print("接続を開始しました。", flush=True)
-            await ws.send_json({"status": "ok"})
+            response = {"status": "ok"}
+            if registering:
+                registration_code = None
+                response["browserKey"] = browser_key
+            await ws.send_json(response)
             await ws.send_bytes(first)
             next_frame_at = time.monotonic() + 0.125
             async for incoming in ws:
@@ -210,29 +224,79 @@ def create_app(origin, pin, access_key, desktop_factory=Desktop):
     return app
 
 
+def read_pin():
+    prompt = "好きな半角数字6桁を入力して Enter（空欄なら自動生成）: "
+    if sys.platform != "win32":
+        return getpass.getpass(prompt)
+
+    import msvcrt
+
+    print(prompt, end="", flush=True)
+    characters = []
+    while True:
+        character = msvcrt.getwch()
+        if character in ("\x00", "\xe0"):
+            msvcrt.getwch()  # Discard the scan code from a special key.
+        elif character == "\x03":
+            raise KeyboardInterrupt
+        elif character == "\r":
+            print()
+            return "".join(characters)
+        elif character == "\b":
+            if characters:
+                characters.pop()
+                print("\b \b", end="", flush=True)
+        elif character.isprintable():
+            characters.append(character)
+            print("*", end="", flush=True)
+
+
+def load_browser_key(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("x", encoding="ascii") as file:
+            file.write(secrets.token_urlsafe(32))
+    except FileExistsError:
+        pass
+    key = path.read_text(encoding="ascii")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", key):
+        raise SystemExit(f"ブラウザー登録ファイルが無効です: {path}")
+    return key
+
+
 def main():
-    pages_url, hostname = sys.argv[1:]
-    pages = urlsplit(pages_url)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("pages_url")
+    parser.add_argument("hostname")
+    parser.add_argument("--pair-browser", action="store_true")
+    args = parser.parse_args()
+    pages = urlsplit(args.pages_url)
     if (pages.scheme != "https" or not pages.hostname or
             pages.netloc != pages.hostname or pages.query or pages.fragment):
         raise SystemExit("GitHub Pages の HTTPS URL を指定してください。")
-    if not re.fullmatch(r"(?:[a-z0-9-]+\.)+ts\.net", hostname):
+    if not re.fullmatch(r"(?:[a-z0-9-]+\.){2,}ts\.net", args.hostname):
         raise SystemExit("Tailscale の DNS 名を確認してください。")
     origin = f"https://{pages.netloc}"
-    access_key = secrets.token_urlsafe(32)
+    state_dir = Path(os.environ["LOCALAPPDATA"]) if sys.platform == "win32" else Path.home() / ".local" / "share"
+    browser_key = load_browser_key(state_dir / "Desklink" / "browser-key")
     while True:
-        pin = getpass.getpass("この起動中に使う6桁の PIN（Enter でランダム生成）: ")
+        pin = read_pin()
         if not pin:
             pin = f"{secrets.randbelow(1_000_000):06d}"
             print(f"今回の PIN: {pin}")
             break
         if re.fullmatch(r"[0-9]{6}", pin):
+            print("入力した6桁で PIN を設定しました。")
             break
         print("半角数字6桁を入力してください。")
-    params = urlencode({"host": hostname, "key": access_key})
-    print(f"今回の専用リンク: {pages_url}#{params}", flush=True)
+    registration_code = secrets.token_urlsafe(18) if args.pair_browser else None
+    print(f"接続ページ: {args.pages_url}", flush=True)
+    print(f"PC の接続先: {args.hostname}", flush=True)
+    if registration_code:
+        print(f"ブラウザー登録コード（5分間・1回限り）: {registration_code}", flush=True)
     print("共有を停止するには Ctrl+C を押してください。", flush=True)
-    web.run_app(create_app(origin, pin, access_key), host="127.0.0.1", port=8765, access_log=None)
+    app = create_app(origin, pin, browser_key, registration_code)
+    web.run_app(app, host="127.0.0.1", port=8765, access_log=None)
 
 
 if __name__ == "__main__":

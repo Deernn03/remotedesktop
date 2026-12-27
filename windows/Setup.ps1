@@ -25,4 +25,4 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
 & $venvPython -m pip install --disable-pip-version-check -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
 
-& (Join-Path $PSScriptRoot 'Start.ps1') -PagesUrl $PagesUrl
+& (Join-Path $PSScriptRoot 'Start.ps1') -PagesUrl $PagesUrl -PairBrowser

@@ -1,5 +1,6 @@
 param(
-    [string]$PagesUrl = 'https://deernn03.github.io/remotedesktop/'
+    [string]$PagesUrl = 'https://deernn03.github.io/remotedesktop/',
+    [switch]$PairBrowser
 )
 
 $ErrorActionPreference = 'Stop'
@@ -19,6 +20,7 @@ if ($status.BackendState -ne 'Running' -or -not $status.Self.DNSName) {
 $dnsName = $status.Self.DNSName.TrimEnd('.')
 Write-Host 'First run only: enable Tailscale Funnel in a separate PowerShell window.'
 Write-Host "  & '$tailscale' funnel --bg --https=8443 http://127.0.0.1:8765"
-Write-Host 'Open only the private link shown after entering the PIN.'
-& $venvPython host.py $PagesUrl $dnsName
+$hostArguments = @($PagesUrl, $dnsName)
+if ($PairBrowser) { $hostArguments += '--pair-browser' }
+& $venvPython host.py @hostArguments
 if ($LASTEXITCODE -ne 0) { throw 'The desktop host stopped with an error.' }
