@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Desklink | リモートデスクトップ</title>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header><span aria-hidden="true" class="mark">⌘</span><strong>Desklink</strong></header>
+  <section id="login">
+    <h1>リモートデスクトップ</h1>
+    <p>Windows PC の画面を開きます。</p>
+    <form id="connect">
+      <label>PC の接続先<input id="endpoint" type="url" placeholder="https://pc.example.ts.net" required></label>
+      <label>6桁の PIN<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
+      <button>接続する</button>
+    </form>
+    <p><a href="Desklink-Windows.zip" download>Windows 用セットアップをダウンロード</a></p>
+  </section>
+  <p id="status" role="status" aria-live="polite">未接続</p>
+  <section id="session" hidden>
+    <div class="toolbar">
+      <button id="fullscreen">全画面</button>
+      <button id="disconnect">切断する</button>
+    </div>
+    <img id="screen" alt="Windows PC のリモート画面" tabindex="0" draggable="false">
+  </section>
+</main>
+</body>
+</html>
