@@ -10,32 +10,38 @@ let frameUrl;
 let ready = false;
 let frameNumber = 0;
 
+const link = new URLSearchParams(window.location.hash.slice(1));
+const host = link.get('host');
+const key = link.get('key');
+const validLink = host && /^(?:[a-z0-9-]+\.)+ts\.net$/.test(host) &&
+                  key && /^[A-Za-z0-9_-]{43}$/.test(key);
+
+if (window.location.hash) {
+  history.replaceState(null, '', window.location.pathname + window.location.search);
+}
+if (!validLink) {
+  form.hidden = true;
+  status.textContent = 'Windows 側に表示された専用リンクを、ブラウザーで開いてください。';
+}
+
 form.addEventListener('submit', (event) => {
   event.preventDefault();
-  let url;
-  try {
-    url = new URL(document.querySelector('#endpoint').value);
-    if (url.protocol !== 'https:' || !url.hostname.endsWith('.ts.net') ||
-        url.port || url.username || url.password || url.pathname !== '/' ||
-        url.search || url.hash) throw new Error();
-  } catch {
-    status.textContent = 'Windows 側に表示された https://…ts.net の接続先を入力してください。';
-    return;
-  }
+  if (!validLink) return;
   const secret = pin.value;
   pin.value = '';
-  const connection = new WebSocket('wss://' + url.host + '/desktop');
+  const connection = new WebSocket('wss://' + host + ':8443/desktop');
   socket = connection;
   let message = '接続できませんでした。PC 側のホストと Tailscale を確認してください。';
   connect.disabled = true;
   status.textContent = '接続中…';
   const timer = setTimeout(() => connection.close(), 12000);
-  connection.addEventListener('open', () => connection.send(JSON.stringify({ pin: secret })), { once: true });
+  connection.addEventListener('open', () => connection.send(JSON.stringify({ pin: secret, key })), { once: true });
   connection.addEventListener('message', ({ data }) => {
     if (typeof data === 'string') {
       const result = JSON.parse(data);
       if (result.status !== 'ok') {
         message = {
+          invalid_link: '専用リンクが無効です。Windows 側に表示された最新のリンクを開いてください。',
           denied: 'PIN が一致しません。',
           locked: '試行回数の上限に達しました。1分後に再試行してください。',
           busy: '別の端末が接続中です。',

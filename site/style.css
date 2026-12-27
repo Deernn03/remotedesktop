@@ -19,3 +19,4 @@ button:disabled { opacity: .55; cursor: wait; }
 #session:fullscreen { padding: 1rem; background: #10141d; }
 #screen { display: block; width: auto; max-width: 100%; max-height: 80dvh; margin: auto; background: #080b11; touch-action: none; user-select: none; }
 a { color: #c6d1ff; }
+[hidden] { display: none !important; }
