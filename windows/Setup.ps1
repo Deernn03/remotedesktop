@@ -1,5 +1,5 @@
 param(
-    [string]$PagesOrigin = 'https://deernn03.github.io'
+    [string]$PagesUrl = 'https://deernn03.github.io/remotedesktop/'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -25,4 +25,4 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
 & $venvPython -m pip install --disable-pip-version-check -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
 
-& (Join-Path $PSScriptRoot 'Start.ps1') -PagesOrigin $PagesOrigin
+& (Join-Path $PSScriptRoot 'Start.ps1') -PagesUrl $PagesUrl

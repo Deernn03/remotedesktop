@@ -1,4 +1,4 @@
-"""Interactive Windows desktop host for a private Tailscale connection."""
+"""Interactive Windows desktop host behind Tailscale Funnel."""
 
 import asyncio
 from collections import deque
@@ -10,7 +10,7 @@ import re
 import secrets
 import sys
 import time
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 from aiohttp import WSMsgType, web
 
@@ -120,7 +120,7 @@ def parse_object(message):
     return value if isinstance(value, dict) else {}
 
 
-def create_app(origin, pin, desktop_factory=Desktop):
+def create_app(origin, pin, access_key, desktop_factory=Desktop):
     failures = deque()
     active = False
     handshake_count = 0
@@ -141,6 +141,13 @@ def create_app(origin, pin, desktop_factory=Desktop):
             return ws
         finally:
             handshake_count -= 1
+
+        key = message.get("key")
+        if (not isinstance(key, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", key)
+                or not hmac.compare_digest(key, access_key)):
+            await ws.send_json({"status": "invalid_link"})
+            await ws.close()
+            return ws
 
         now = time.monotonic()
         while failures and now - failures[0] >= 60:
@@ -199,17 +206,20 @@ def create_app(origin, pin, desktop_factory=Desktop):
         return ws
 
     app = web.Application()
-    app.router.add_get("/", desktop)
     app.router.add_get("/desktop", desktop)
     return app
 
 
 def main():
-    origin = sys.argv[1]
-    parsed = urlsplit(origin)
-    if (parsed.scheme != "https" or not parsed.hostname or
-            origin != f"https://{parsed.hostname}"):
-        raise SystemExit("GitHub Pages の HTTPS オリジンを指定してください。")
+    pages_url, hostname = sys.argv[1:]
+    pages = urlsplit(pages_url)
+    if (pages.scheme != "https" or not pages.hostname or
+            pages.netloc != pages.hostname or pages.query or pages.fragment):
+        raise SystemExit("GitHub Pages の HTTPS URL を指定してください。")
+    if not re.fullmatch(r"(?:[a-z0-9-]+\.)+ts\.net", hostname):
+        raise SystemExit("Tailscale の DNS 名を確認してください。")
+    origin = f"https://{pages.netloc}"
+    access_key = secrets.token_urlsafe(32)
     while True:
         pin = getpass.getpass("この起動中に使う6桁の PIN（Enter でランダム生成）: ")
         if not pin:
@@ -219,8 +229,10 @@ def main():
         if re.fullmatch(r"[0-9]{6}", pin):
             break
         print("半角数字6桁を入力してください。")
-    print("共有中です。Ctrl+C で停止します。", flush=True)
-    web.run_app(create_app(origin, pin), host="127.0.0.1", port=8765, access_log=None)
+    params = urlencode({"host": hostname, "key": access_key})
+    print(f"今回の専用リンク: {pages_url}#{params}", flush=True)
+    print("共有を停止するには Ctrl+C を押してください。", flush=True)
+    web.run_app(create_app(origin, pin, access_key), host="127.0.0.1", port=8765, access_log=None)
 
 
 if __name__ == "__main__":

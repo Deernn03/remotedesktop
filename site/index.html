@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://*.ts.net:8443; img-src 'self' blob:; base-uri 'none'; form-action 'none'">
 <title>Desklink | リモートデスクトップ</title>
 <link rel="stylesheet" href="style.css">
 <script type="module" src="app.js"></script>
@@ -15,7 +16,6 @@
     <h1>リモートデスクトップ</h1>
     <p>Windows PC の画面を開きます。</p>
     <form id="connect">
-      <label>PC の接続先<input id="endpoint" type="url" placeholder="https://pc.example.ts.net" required></label>
       <label>6桁の PIN<input id="pin" type="password" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="off" required></label>
       <button>接続する</button>
     </form>

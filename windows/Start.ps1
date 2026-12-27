@@ -1,5 +1,5 @@
 param(
-    [string]$PagesOrigin = 'https://deernn03.github.io'
+    [string]$PagesUrl = 'https://deernn03.github.io/remotedesktop/'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -17,9 +17,8 @@ if ($status.BackendState -ne 'Running' -or -not $status.Self.DNSName) {
 }
 
 $dnsName = $status.Self.DNSName.TrimEnd('.')
-Write-Host "PC address: https://$dnsName"
-Write-Host 'In a separate terminal, enable the private route (one time):'
-Write-Host '  tailscale serve --bg --set-path=/desktop http://127.0.0.1:8765'
-Write-Host 'Press Ctrl+C here to stop sharing.'
-& $venvPython host.py $PagesOrigin
+Write-Host 'First run only: enable Tailscale Funnel in a separate PowerShell window.'
+Write-Host "  & '$tailscale' funnel --bg --https=8443 http://127.0.0.1:8765"
+Write-Host 'Open only the private link shown after entering the PIN.'
+& $venvPython host.py $PagesUrl $dnsName
 if ($LASTEXITCODE -ne 0) { throw 'The desktop host stopped with an error.' }
